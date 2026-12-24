@@ -7,6 +7,7 @@ import { useSettings, type SettingsPayload } from "../src/lib/settings";
 import { productsQuery } from "../src/lib/products";
 import { canAccessStaffRoute, staffHome } from "../src/lib/navigation";
 import nextConfig from "../next.config";
+import vercelConfig from "../vercel.json";
 
 const user: AuthUser = {
   id: "staff-a", tenant_id: "tenant-a", email: "staff-a@example.test",
@@ -369,6 +370,13 @@ test("role policy fails closed for non-staff, inactive users and unrelated route
   expect(canAccessStaffRoute({ ...user, role: "accountant" }, "/inventory")).toBe(false);
   expect(canAccessStaffRoute(user, "/orders/123")).toBe(true);
   expect(canAccessStaffRoute(user, "/orders-other")).toBe(false);
+});
+
+test("Vercel uses Next.js routing and project environment variables without legacy overrides", () => {
+  expect(vercelConfig.framework).toBe("nextjs");
+  expect(vercelConfig).not.toHaveProperty("builds");
+  expect(vercelConfig).not.toHaveProperty("routes");
+  expect(vercelConfig).not.toHaveProperty("env.BACKEND_URL");
 });
 
 test("proxy config uses a server-only origin and retains public origin fallbacks", async () => {

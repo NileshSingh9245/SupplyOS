@@ -2,7 +2,7 @@
 param(
     [ValidateSet('InitializeSigning', 'Check', 'VerifyGuards', 'Build')]
     [string]$Action = 'Check',
-    [ValidateSet('customer', 'delivery', 'both')]
+    [ValidateSet('customer', 'delivery', 'admin', 'both')]
     [string]$App = 'both',
     [string]$VerifiedApiOrigin
 )

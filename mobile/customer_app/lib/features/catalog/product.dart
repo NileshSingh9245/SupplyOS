@@ -41,3 +41,27 @@ class Product {
     );
   }
 }
+
+class ProductDetail {
+  const ProductDetail._({
+    required this.product,
+    this.description,
+    this.hsnCode,
+    this.barcode,
+  });
+
+  final Product product;
+  final String? description;
+  final String? hsnCode;
+  final String? barcode;
+
+  factory ProductDetail.fromJson(Object? input) {
+    final json = JsonObject(input);
+    return ProductDetail._(
+      product: Product.fromJson(json.value('product')),
+      description: json.optionalString('description'),
+      hsnCode: json.optionalString('hsn_code'),
+      barcode: json.optionalString('barcode'),
+    );
+  }
+}

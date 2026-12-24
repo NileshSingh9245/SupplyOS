@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'api_config.dart';
 import 'failure.dart';
 import 'json_contract.dart';
+import 'mutation_request.dart';
 import 'session_transport.dart';
 
 enum SessionPhase {
@@ -132,6 +133,9 @@ SessionProvider roleSessionProvider(String role) =>
       unawaited(controller.bootstrap());
       return controller;
     });
+
+/// Owner-only session: the admin (super_admin) account that reviews all sites and apps.
+final adminSessionProvider = roleSessionProvider('super_admin');
 
 class SessionController extends StateNotifier<SessionState> {
   SessionController({
@@ -331,6 +335,21 @@ class SessionController extends StateNotifier<SessionState> {
       await renewal;
     }
     return result;
+  }
+
+  Future<MutationResponse<T>> mutate<T>(
+    MutationRequest<T> request, {
+    CancelToken? cancelToken,
+  }) async {
+    requireScope(request.scope);
+    final epoch = _epoch!;
+    final result = await epoch.transport.sendMutation(
+      request.method.name.toUpperCase(),
+      request.path,
+      data: request.encodedBody,
+      cancelToken: cancelToken,
+    );
+    return request.decodeResponse(result.statusCode, result.data);
   }
 
   Future<Object?> _read(

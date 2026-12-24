@@ -5,6 +5,7 @@ enum FailureKind {
   signedOut,
   wrongRole,
   invalidResponse,
+  invalidRequest,
   invalidCredentials,
   forbidden,
   notFound,
@@ -13,14 +14,22 @@ enum FailureKind {
   network,
   server,
   superseded,
+  intentPending,
+  retryUnsafe,
+  validation,
+  conflict,
 }
 
 /// Only fixed, non-sensitive messages cross the transport/UI boundary.
 class AppFailure implements Exception {
-  const AppFailure(this.kind, {this.statusCode});
+  const AppFailure(this.kind, {this.statusCode, this.isOutcomeUncertain = false});
 
   final FailureKind kind;
   final int? statusCode;
+  final bool isOutcomeUncertain;
+
+  AppFailure asUncertain() =>
+      AppFailure(kind, statusCode: statusCode, isOutcomeUncertain: true);
 
   String get message => switch (kind) {
     FailureKind.configuration =>
@@ -29,6 +38,8 @@ class AppFailure implements Exception {
     FailureKind.wrongRole => 'This account cannot use this application.',
     FailureKind.invalidResponse =>
       'The server returned an unsupported response. Try again later.',
+    FailureKind.invalidRequest =>
+      'The request could not be validated. Try again later.',
     FailureKind.invalidCredentials => 'Sign-in failed. Check your credentials.',
     FailureKind.forbidden => 'You do not have access to this resource.',
     FailureKind.notFound => 'This resource is unavailable.',
@@ -38,6 +49,10 @@ class AppFailure implements Exception {
       'Unable to connect. Check your connection and retry.',
     FailureKind.server => 'The service is unavailable. Try again later.',
     FailureKind.superseded => 'This request belongs to a session that ended.',
+    FailureKind.intentPending => 'A similar request is already in flight.',
+    FailureKind.retryUnsafe => 'This request cannot be safely retried without its original key.',
+    FailureKind.validation => 'The request failed validation.',
+    FailureKind.conflict => 'The request conflicts with current state.',
   };
 
   factory AppFailure.fromDio(DioException error) {

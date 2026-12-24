@@ -1,5 +1,7 @@
 import 'package:supplyos_core/supplyos_core.dart';
 
+import '../../core/customer_contract.dart';
+
 class OrderItem {
   const OrderItem._({
     required this.id,
@@ -50,6 +52,7 @@ class Order {
     required this.warehouseId,
     required this.status,
     required this.channel,
+    required this.currencyCode,
     required this.subtotal,
     required this.taxTotal,
     required this.discountTotal,
@@ -74,6 +77,7 @@ class Order {
   final String warehouseId;
   final String status;
   final String channel;
+  final String currencyCode;
   final ServerDecimal subtotal;
   final ServerDecimal taxTotal;
   final ServerDecimal discountTotal;
@@ -100,6 +104,7 @@ class Order {
       warehouseId: json.uuid('warehouse_id'),
       status: json.string('status'),
       channel: json.string('channel'),
+      currencyCode: serverCurrency(json.value('currency_code')),
       subtotal: json.decimal('subtotal'),
       taxTotal: json.decimal('tax_total'),
       discountTotal: json.decimal('discount_total'),

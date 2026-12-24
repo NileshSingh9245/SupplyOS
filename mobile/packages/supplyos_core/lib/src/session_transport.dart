@@ -83,6 +83,41 @@ class DioSessionTransport {
     }
   }
 
+  /// Send a mutation request and return the server status code and body.
+  /// Unlike [send], non-2xx success statuses (201, 204) are accepted.
+  Future<({int statusCode, Object? data})> sendMutation(
+    String method,
+    String path, {
+    Object? data,
+    Map<String, Object?>? queryParameters,
+    CancelToken? cancelToken,
+  }) async {
+    if (!_acceptsRequests) throw const AppFailure(FailureKind.superseded);
+    if (!RegExp(r'^/[a-z0-9][a-z0-9/_-]*$').hasMatch(path) ||
+        path.contains('//')) {
+      throw const AppFailure(FailureKind.invalidResponse);
+    }
+    final token = cancelToken ?? CancelToken();
+    _pending.add(token);
+    try {
+      final response = await _dio.request<Object?>(
+        path,
+        data: data,
+        queryParameters: queryParameters,
+        cancelToken: token,
+        options: Options(method: method),
+      );
+      if (!_acceptsRequests || token.isCancelled) {
+        throw const AppFailure(FailureKind.superseded);
+      }
+      return (statusCode: response.statusCode ?? 200, data: response.data);
+    } on DioException catch (error) {
+      throw AppFailure.fromDio(error);
+    } finally {
+      _pending.remove(token);
+    }
+  }
+
   void _cancelPending() {
     _acceptsRequests = false;
     for (final token in _pending.toList()) {

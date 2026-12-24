@@ -26,3 +26,15 @@ final productsQuery = SessionQuery<Paginated<Product>, int>(
 );
 
 final productsProvider = productsQuery.provider;
+
+final productDetailQuery = SessionQuery<ProductDetail, String>(
+  sessionProvider: authProvider,
+  load: (session, scope, id, token) async {
+    if (!isUuid(id)) throw invalidResponse;
+    return ProductDetail.fromJson(await session.get(
+      '/catalog/$id',
+      scope: scope,
+      cancelToken: token,
+    ));
+  },
+);
