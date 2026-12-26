@@ -1,0 +1,82 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: supplyos-postgres
+    environment:
+      POSTGRES_USER: supplyos
+      POSTGRES_PASSWORD: supplyos_dev
+      POSTGRES_DB: supplyos
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supplyos -d supplyos"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: supplyos-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    container_name: supplyos-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: development
+      API_V1_PREFIX: /api/v1
+      DATABASE_URL: postgresql+asyncpg://supplyos:supplyos_dev@postgres:5432/supplyos
+      DATABASE_URL_SYNC: postgresql+psycopg2://supplyos:supplyos_dev@postgres:5432/supplyos
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      FRONTEND_URL: http://localhost:3000
+      COOKIE_SAMESITE: lax
+      COOKIE_SECURE: "false"
+      SMTP_ENABLED: "false"
+      APPROVED_FREE_STORAGE: "false"
+      SUPABASE_VERSIONING_VERIFIED: "false"
+      PROOF_STORAGE_BACKEND: local
+      PROOF_STORAGE_DIR: /app/backend/.runtime/proofs
+      PYTHONDONTWRITEBYTECODE: "1"
+      SUPABASE_URL: https://ldeurmvlybsdajymfqkw.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+    ports:
+      - "8001:8001"
+    volumes:
+      - backend_proofs:/app/backend/.runtime/proofs
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+    container_name: supplyos-frontend
+    depends_on:
+      - backend
+    environment:
+      NODE_ENV: production
+      BACKEND_URL: http://localhost:8001
+      NEXT_PUBLIC_API_BASE: /api/v1
+      NEXT_PUBLIC_SUPABASE_URL: https://ldeurmvlybsdajymfqkw.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+    ports:
+      - "3000:3000"
+
+volumes:
+  postgres_data:
+  backend_proofs:
