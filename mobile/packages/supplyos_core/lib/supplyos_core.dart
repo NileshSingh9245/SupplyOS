@@ -7,4 +7,5 @@ export 'src/session.dart';
 export 'src/session_mutation.dart';
 export 'src/session_query.dart';
 export 'src/session_transport.dart';
+export 'src/supabase_client.dart';
 export 'src/widgets.dart';

@@ -1,130 +1,153 @@
-import axios, { type AxiosInstance, type InternalAxiosRequestConfig } from "axios";
-
-const backendUrl =
-  process.env.NEXT_PUBLIC_BACKEND_URL ||
-  process.env.REACT_APP_BACKEND_URL ||
-  "";
-const apiBase = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
-
-export const API_BASE = `${backendUrl.replace(/\/$/, "")}/${apiBase.replace(/^\//, "")}`;
-
-export const api: AxiosInstance = axios.create({
-  baseURL: API_BASE,
-  withCredentials: true,
-  timeout: 30_000,
-});
-
-interface SessionRequestConfig extends InternalAxiosRequestConfig {
-  _retried?: boolean;
-  _sessionVersion?: number;
-  _accessVersion?: number;
-  _isPublic?: boolean;
-}
+import { createBrowserSupabaseClient } from "./supabase-browser";
 
 export const SESSION_EXPIRED_EVENT = "supplyos:session-expired";
+
 let sessionVersion = 0;
-let accessVersion = 0;
-let refreshInFlight: Promise<void> | null = null;
-let refreshController: AbortController | null = null;
 
 export function resetApiSession() {
   sessionVersion += 1;
-  accessVersion = 0;
-  refreshController?.abort();
-  refreshController = null;
-  refreshInFlight = null;
 }
 
-function canRefresh(config: SessionRequestConfig) {
-  const path = new URL(config.url || "", "http://supplyos.local").pathname;
-  const isAuthEndpoint = /(?:^|\/)auth(?:\/|$)/.test(path);
-  return !isAuthEndpoint || (
-    /(?:^|\/)auth\/me\/?$/.test(path) && config.method === "get"
-  );
+export function getApiSessionVersion() {
+  return sessionVersion;
 }
 
-function expireSession(version: number) {
-  if (version === sessionVersion && typeof window !== "undefined") {
+export function expireSession() {
+  if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
   }
 }
 
-api.interceptors.request.use((config: SessionRequestConfig) => {
-  // Public setup and recovery requests may finish while anonymous bootstrap resolves.
-  config._isPublic = (config.method === "get" && config.url === "/setup/status") || (
-    config.method === "post" && [
-      "/setup/initialize", "/auth/forgot-password", "/auth/reset-password",
-    ].includes(config.url || "")
-  );
-  config._sessionVersion ??= sessionVersion;
-  if (config._sessionVersion !== sessionVersion && !config._isPublic) {
-    throw new axios.CanceledError("Session changed.");
+let sb: ReturnType<typeof createBrowserSupabaseClient> | null = null;
+
+function getSupabase() {
+  if (!sb) sb = createBrowserSupabaseClient();
+  return sb;
+}
+
+interface RequestOptions {
+  signal?: AbortSignal;
+  headers?: Record<string, string>;
+  params?: Record<string, string | number | boolean>;
+  responseType?: "json" | "blob";
+}
+
+interface AxiosLikeResponse<T = unknown> {
+  data: T;
+  status: number;
+  statusText: string;
+  headers: Record<string, string>;
+  config: any;
+}
+
+async function apiFetch<T = unknown>(
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
+  options: RequestOptions = {},
+): Promise<AxiosLikeResponse<T>> {
+  const sb = getSupabase();
+  if (!sb) throw new Error("Supabase client unavailable");
+
+  let url = path.startsWith("http")
+    ? path
+    : `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1${path}`;
+
+  if (options.params) {
+    const searchParams = new URLSearchParams();
+    for (const [key, value] of Object.entries(options.params)) {
+      searchParams.append(key, String(value));
+    }
+    const separator = url.includes("?") ? "&" : "?";
+    url += `${separator}${searchParams.toString()}`;
   }
-  config._accessVersion = accessVersion;
-  return config;
-});
 
-api.interceptors.response.use(
-  (response) => {
-    const config = response.config as SessionRequestConfig;
-    if (config._sessionVersion !== sessionVersion && !config._isPublic) {
-      throw new axios.CanceledError("Session changed.");
-    }
-    return response;
-  },
-  async (error) => {
-    if (!axios.isAxiosError(error)) throw error;
-    const original = error.config as SessionRequestConfig | undefined;
-    if (!original) throw error;
-    if (original._isPublic) throw error;
-    const version = original._sessionVersion;
-    if (version !== sessionVersion) throw new axios.CanceledError("Session changed.");
-    if (error.response?.status !== 401 || !canRefresh(original)) throw error;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...options.headers,
+  };
 
-    if (original._retried) {
-      expireSession(version);
-      throw error;
-    }
-    original._retried = true;
-    // A late 401 may belong to the access cookie replaced by an already-finished refresh.
-    if (original._accessVersion !== accessVersion) return api.request(original);
-    if (!refreshInFlight) {
-      const controller = new AbortController();
-      refreshController = controller;
-      refreshInFlight = api.post("/auth/refresh", undefined, { signal: controller.signal })
-        .then(() => {
-          if (version === sessionVersion) accessVersion += 1;
-        })
-        .finally(() => {
-          if (refreshController === controller) {
-            refreshController = null;
-            refreshInFlight = null;
-          }
-        });
-    }
-    try {
-      await refreshInFlight;
-    } catch (refreshError) {
-      if (axios.isAxiosError(refreshError) && [401, 403].includes(refreshError.response?.status || 0)) {
-        expireSession(version);
-      }
-      throw refreshError;
-    }
-    if (version !== sessionVersion) throw new axios.CanceledError("Session changed.");
-    return api.request(original);
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) {
+    headers["Authorization"] = `Bearer ${session.access_token}`;
+  }
+
+  const config = { method, url, headers, ...(body ? { data: body } : {}) };
+
+  const response = await fetch(url, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+    signal: options.signal,
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    const error = new Error(errorBody?.error || `HTTP ${response.status}`);
+    (error as any).status = response.status;
+    (error as any).body = errorBody;
+    (error as any).response = {
+      data: errorBody,
+      status: response.status,
+      statusText: response.statusText,
+      headers: Object.fromEntries(response.headers.entries()),
+      config,
+    };
+    throw error;
+  }
+
+  if (response.status === 204) {
+    return {
+      data: null as unknown as T,
+      status: 204,
+      statusText: "No Content",
+      headers: Object.fromEntries(response.headers.entries()),
+      config,
+    };
+  }
+
+  if (options.responseType === "blob") {
+    const blob = await response.blob();
+    return {
+      data: blob as unknown as T,
+      status: response.status,
+      statusText: response.statusText,
+      headers: Object.fromEntries(response.headers.entries()),
+      config,
+    };
+  }
+
+  const json = await response.json();
+  return {
+    data: json,
+    status: response.status,
+    statusText: response.statusText,
+    headers: Object.fromEntries(response.headers.entries()),
+    config,
+  };
+}
+
+export const api = {
+  defaults: {
+    baseURL: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    adapter: undefined as unknown,
+    timeout: 30_000,
   },
-);
+  get: <T = unknown>(path: string, options?: RequestOptions) => apiFetch<T>("GET", path, undefined, options),
+  post: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => apiFetch<T>("POST", path, body, options),
+  put: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => apiFetch<T>("PUT", path, body, options),
+  patch: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => apiFetch<T>("PATCH", path, body, options),
+  delete: <T = unknown>(path: string, options?: RequestOptions) => apiFetch<T>("DELETE", path, undefined, options),
+};
 
 export function apiError(err: unknown): string {
-  const anyErr = err as { response?: { data?: { detail?: unknown } }; message?: string };
-  const detail = anyErr?.response?.data?.detail;
-  if (typeof detail === "string") return detail;
-  if (Array.isArray(detail))
-    return detail
-      .map((e: { msg?: string }) => (e && typeof e.msg === "string" ? e.msg : JSON.stringify(e)))
-      .filter(Boolean)
-      .join(" ");
-  if (detail && typeof (detail as { msg?: string }).msg === "string")
-    return (detail as { msg: string }).msg;
+  const anyErr = err as { status?: number; body?: { error?: string; detail?: unknown; message?: string }; message?: string; response?: { data?: { message?: string } } };
+  if (anyErr?.body?.error) return anyErr.body.error;
+  if (anyErr?.response?.data?.message) return anyErr.response.data.message;
   return anyErr?.message || "Something went wrong.";
 }
+
+export { createBrowserSupabaseClient as createSupabaseClient };

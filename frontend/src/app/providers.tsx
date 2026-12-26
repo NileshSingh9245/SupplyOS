@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Fragment, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { useAuth } from "@/lib/auth";
+import { useAuth, useSupabaseAuthListener } from "@/lib/auth";
 import { useSettings } from "@/lib/settings";
 import { SESSION_EXPIRED_EVENT } from "@/lib/api";
 import { staffHome } from "@/lib/navigation";
@@ -24,8 +24,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const user = useAuth((s) => s.user);
   const sessionVersion = useAuth((s) => s.sessionVersion);
   const { mode } = useThemeMode();
-  // Recovery links and change outcomes survive self-revocation; account forms reset by identity.
   const pageKey = ["/forgot-password", "/reset-password", "/change-password"].includes(pathname) ? pathname : sessionVersion;
+
+  // Listen to Supabase auth state changes
+  useSupabaseAuthListener();
 
   useEffect(() => {
     const unsubscribe = useAuth.subscribe((state, previous) => {

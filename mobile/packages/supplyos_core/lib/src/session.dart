@@ -18,6 +18,16 @@ enum SessionPhase {
   unavailable,
 }
 
+enum SessionRolePolicy {
+  admin,
+}
+
+extension SessionRolePolicyExtension on SessionRolePolicy {
+  String get expectedRole => switch (this) {
+        SessionRolePolicy.admin => 'super_admin',
+      };
+}
+
 enum LogoutOutcome { confirmed, unconfirmed }
 
 class SessionUser {
@@ -144,16 +154,26 @@ class SessionController extends StateNotifier<SessionState> {
     SessionTransportFactory? transportFactory,
   }) : _transportFactory = transportFactory ?? DioSessionTransport.new,
        super(
-         SessionState(
-           phase: config == null
-               ? SessionPhase.unavailable
-               : SessionPhase.checking,
-           generation: 0,
-           failure: config == null
-               ? const AppFailure(FailureKind.configuration)
-               : null,
-         ),
-       );
+          SessionState(
+            phase: config == null
+                ? SessionPhase.unavailable
+                : SessionPhase.checking,
+            generation: 0,
+            failure: config == null
+                ? const AppFailure(FailureKind.configuration)
+                : null,
+          ),
+        );
+
+  SessionController.withRolePolicy({
+    required ApiConfig config,
+    required SessionRolePolicy rolePolicy,
+    SessionTransportFactory? transportFactory,
+  }) : this(
+          config: config,
+          expectedRole: rolePolicy.expectedRole,
+          transportFactory: transportFactory,
+        );
 
   final ApiConfig? config;
   final String expectedRole;
@@ -343,11 +363,16 @@ class SessionController extends StateNotifier<SessionState> {
   }) async {
     requireScope(request.scope);
     final epoch = _epoch!;
+    Future<void>? renewal;
+    while ((renewal = pendingRenewalForScope(request.scope)) != null) {
+      await renewal;
+    }
     final result = await epoch.transport.sendMutation(
       request.method.name.toUpperCase(),
       request.path,
       data: request.encodedBody,
       cancelToken: cancelToken,
+      idempotencyKey: request.idempotencyKey,
     );
     return request.decodeResponse(result.statusCode, result.data);
   }

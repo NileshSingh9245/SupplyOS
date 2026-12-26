@@ -1,0 +1,22 @@
+[project]
+id = "ldeurmvlybsdajymfqkw"
+name = "SupplyOS"
+region = "auto"
+
+[db]
+major_version = 15
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = []
+jwt_expiry = 1800
+
+
+[storage]
+enabled = true
+
+[realtime]
+enabled = true
+
+[functions]

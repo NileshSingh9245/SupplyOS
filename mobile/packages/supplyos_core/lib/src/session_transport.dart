@@ -91,6 +91,7 @@ class DioSessionTransport {
     Object? data,
     Map<String, Object?>? queryParameters,
     CancelToken? cancelToken,
+    String? idempotencyKey,
   }) async {
     if (!_acceptsRequests) throw const AppFailure(FailureKind.superseded);
     if (!RegExp(r'^/[a-z0-9][a-z0-9/_-]*$').hasMatch(path) ||
@@ -105,7 +106,13 @@ class DioSessionTransport {
         data: data,
         queryParameters: queryParameters,
         cancelToken: token,
-        options: Options(method: method),
+        options: Options(
+          method: method,
+          validateStatus: (status) => true,
+          headers: idempotencyKey != null
+              ? {'X-Idempotency-Key': idempotencyKey}
+              : null,
+        ),
       );
       if (!_acceptsRequests || token.isCancelled) {
         throw const AppFailure(FailureKind.superseded);

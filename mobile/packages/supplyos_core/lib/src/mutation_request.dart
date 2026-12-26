@@ -100,10 +100,13 @@ final class MutationRequest<T> {
     Object? response,
   ) async {
     if (status != expectedStatus || (status == 204 && response != null)) {
+      final isUncertain = status == 408 ||
+          status >= 500 ||
+          (status >= 200 && status < 300 && status != expectedStatus);
       throw AppFailure(
         FailureKind.invalidResponse,
         statusCode: status,
-        isOutcomeUncertain: true,
+        isOutcomeUncertain: isUncertain,
       );
     }
     final value = await _decode(response, this);

@@ -298,15 +298,15 @@ final createOrderCommand = AdminCommand<OrderInput, OrderRecord>(
           value.notes != body['notes'] ||
           (body['payment_mode'] != null &&
               value.paymentMode != body['payment_mode'])) {
-        throw invalidResponse;
+        throw invalidResponse.asUncertain();
       }
       final expected = (body['items']! as List).map(JsonObject.new).toList();
-      if (value.lines.length != expected.length) throw invalidResponse;
+      if (value.lines.length != expected.length) throw invalidResponse.asUncertain();
       for (final item in expected) {
         final line = value.lines
             .where((line) => line.productId == item.uuid('product_id'))
             .firstOrNull;
-        if (line == null) throw invalidResponse;
+        if (line == null) throw invalidResponse.asUncertain();
         requireDecimalBinding(line.quantity, item.value('quantity'));
       }
       return value;

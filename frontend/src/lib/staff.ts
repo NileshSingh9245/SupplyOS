@@ -119,7 +119,7 @@ export async function revokeStaffSessions(scope: StaffScope, id: string, signal:
   requireOwner(scope, id);
   const response = await api.post(`/staff/${encodeURIComponent(id)}/revoke-sessions`, {}, { signal });
   requireOwner(scope, id);
-  if (response.status !== 200 || response.data?.message !== "Staff sessions revoked") {
+  if (response.status !== 200 || (response.data as { message?: string })?.message !== "Staff sessions revoked") {
     throw new Error("Staff session revocation could not be confirmed.");
   }
 }
